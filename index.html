@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>My Classes</title>
+<p id="note" style="font:16px system-ui;margin:2em">Opening my classes…</p>
+<script>
+// The key is the part of the link after #, which the browser never sends to any server.
+// page.z is 12 random bytes, then the page compressed and encrypted with AES-256-GCM (phone_page.py writes it).
+// keeper.js keeps the last copy on the phone, still encrypted, so the page opens without signal.
+navigator.serviceWorker?.register("keeper.js").catch(() => {});
+(async () => {
+  const note = document.getElementById("note");
+  try {
+    const text = location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/");
+    if (!text) throw new Error("This link has no key. Open the link from the setup on my PC again.");
+    const response = await fetch("page.z?" + Date.now(), { cache: "no-store" });
+    if (!response.ok) throw new Error(`The page could not be downloaded (${response.status}). Try again in a minute.`);
+    const blob = new Uint8Array(await response.arrayBuffer());
+    let page;
+    try {
+      const key = await crypto.subtle.importKey("raw", Uint8Array.from(atob(text), c => c.charCodeAt(0)), "AES-GCM", false, ["decrypt"]);
+      page = await crypto.subtle.decrypt({ name: "AES-GCM", iv: blob.slice(0, 12) }, key, blob.slice(12));
+    } catch {
+      throw new Error("This link's key does not open the page. It may be an old link: run the setup on my PC again.");
+    }
+    page = await new Response(new Blob([page]).stream().pipeThrough(new DecompressionStream("deflate"))).text();
+    const hours = (Date.now() - Date.parse(response.headers.get("Last-Modified"))) / 3600000;
+    document.open();
+    document.write(page);
+    document.close();
+    const kept = response.headers.get("X-Kept") ? "No signal, so this is the copy kept on this phone. " : "";
+    const old = hours > 2 ? `This copy is ${Math.round(hours)} hours old. My PC may be off.` : "";
+    if (kept || old) document.body.insertAdjacentHTML("afterbegin",
+      `<p style="margin:0;padding:.6em 1em;background:#fde68a;color:#422006;font:15px system-ui">${kept}${old}</p>`);
+  } catch (error) {
+    note.textContent = error.message || "The page could not be opened. Try again in a minute.";
+  }
+})();
+</script>
+</html>
